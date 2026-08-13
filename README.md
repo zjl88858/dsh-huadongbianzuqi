@@ -1,4 +1,6 @@
-# 滑动变祖器
+# dsh-huadongbianzuqi
+
+![SC](https://raw.githubusercontent.com/zjl88858/dsh-huadongbianzuqi/refs/heads/main/screenshot.png)
 
 一个不太严肃、但可以正常工作的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 前端插件。
 
@@ -79,8 +81,6 @@ bun run check
 bun pm pack
 ```
 
-建议将生成的 `dsh-huadong-bianzuqi-<version>.tgz` 上传到同版本 GitHub Release，供用户使用推荐安装方式。
-
 ## 兼容性
 
 - 同时识别 DeepSeek Harness 使用的 `off` 与其他模型目录可能提供的 `none`，二者都只显示为“牢梁”。
@@ -98,7 +98,7 @@ bun pm pack
 
 ## 协作者
 
-- [zjl88858](https://github.com/zjl88858)：项目维护者。
+- [神龟](https://github.com/zjl88858)：项目维护者。
 - **GPT-5.6 Sol**：实现协作者，参与代码、视觉样式、测试与发布文档制作。
 - **Muse Spark 1.2**：代码审阅者。
 
