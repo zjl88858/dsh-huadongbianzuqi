@@ -100,6 +100,8 @@ bun pm pack
 
 连续人像帧参考并转换自 [liang-intensity-calibrator](https://github.com/Abyss-Seeker/liang-intensity-calibrator) 的 241 帧演进素材。项目维护者不拥有随仓库提供之人像素材中人物的肖像权，也不通过本仓库授予任何与肖像、姓名、身份、公开权、隐私权、商标、版权或其他第三方权利有关的许可。MIT-0 仅适用于项目维护者有权许可的代码与材料，不会覆盖或取代第三方对图像及其所描绘人物享有的权利。
 
+项目内的人像素材用于本项目的趣味化演示。复用或二次发布前，请确认你拥有相关肖像与素材的使用权。
+
 如果你计划公开传播、商业使用、再分发或制作衍生版本，请自行确认所在司法辖区的适用法律、素材来源及所需授权。如果你是相关权利人并希望移除素材，请通过 [GitHub Issues](https://github.com/ZASENJC/dsh-huadongbianzuqi/issues) 联系维护者。
 
 ## 协作者
