@@ -1,14 +1,14 @@
 {
   "name": "dsh-huadong-bianzuqi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DeepSeek Harness 前端插件：滑动变祖器",
-  "homepage": "https://github.com/zjl88858/dsh-huadongbianzuqi#readme",
+  "homepage": "https://github.com/ZASENJC/dsh-huadongbianzuqi#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zjl88858/dsh-huadongbianzuqi.git"
+    "url": "git+https://github.com/ZASENJC/dsh-huadongbianzuqi.git"
   },
   "bugs": {
-    "url": "https://github.com/zjl88858/dsh-huadongbianzuqi/issues"
+    "url": "https://github.com/ZASENJC/dsh-huadongbianzuqi/issues"
   },
   "author": "zjl88858",
   "contributors": [
@@ -47,7 +47,7 @@
     }
   },
   "engines": {
-    "bun": ">=1.2.0"
+    "bun": ">=1.3.14"
   },
   "license": "MIT-0"
 }

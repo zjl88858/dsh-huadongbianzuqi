@@ -13,16 +13,21 @@ import {
   selectionForModel,
   selectionWithEffort,
 } from './effort.js'
+import {
+  SLIDER_MAX,
+  SLIDER_MIN,
+  SLIDER_STEP,
+  clampPosition,
+  effortIndexForPosition,
+  frameIndexForPosition,
+  positionForEffortIndex,
+  snappedPositionForPosition,
+} from './progression.js'
 import { styles } from './styles.js'
 
 export const inject = ['modelDirectories', 'sessions', 'slots']
 
-const AVATARS = [__HBZ_AVATAR_1__, __HBZ_AVATAR_2__, __HBZ_AVATAR_3__]
-
-function avatarFor(effort, index) {
-  const mapped = { none: 0, off: 0, high: 1, max: 2 }[effort?.id]
-  return AVATARS[mapped ?? Math.min(index, AVATARS.length - 1)]
-}
+const FRAME_URLS = __HBZ_FRAMES__
 
 function Chevron({ open }) {
   return (
@@ -45,14 +50,19 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
   const [open, setOpen] = useState(false)
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [pendingEffort, setPendingEffort] = useState(null)
+  const [sliderPosition, setSliderPosition] = useState(null)
+  const [interacting, setInteracting] = useState(false)
   const [actionError, setActionError] = useState(null)
   const rootRef = useRef(null)
   const panelRef = useRef(null)
   const triggerRef = useRef(null)
   const modelButtonRef = useRef(null)
   const modelControlRef = useRef(null)
+  const modelMenuRef = useRef(null)
   const modelOptionRefs = useRef([])
   const initialModelFocusRef = useRef(0)
+  const focusModelMenuRef = useRef(false)
+  const modelMenuCloseTimerRef = useRef(null)
   const panelId = useId()
   const modelMenuId = useId()
 
@@ -67,14 +77,20 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
   const efforts = reasoning?.efforts ?? []
   const resolvedEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
   const visibleEffort = pendingEffort ?? resolvedEffort
-  const effortIndex = Math.max(0, efforts.findIndex(effort => effort.id === visibleEffort))
+  const selectedEffortIndex = Math.max(0, efforts.findIndex(effort => effort.id === visibleEffort))
+  const position = sliderPosition
+    ?? positionForEffortIndex(selectedEffortIndex, efforts.length)
+  const effortIndex = effortIndexForPosition(position, efforts.length)
   const effortLabel = efforts[effortIndex] === undefined
     ? undefined
-    : effortDisplayName(efforts[effortIndex])
-  const effortAvatar = avatarFor(efforts[effortIndex], effortIndex)
+    : effortDisplayName(efforts[effortIndex], effortIndex, efforts.length)
+  const frameIndex = frameIndexForPosition(position)
+  const effortAvatar = FRAME_URLS[frameIndex]
   const modelLabel = currentChoice?.model.name ?? '选择模型'
   const busy = state.status === 'selecting'
-  const progress = efforts.length <= 1 ? 0 : effortIndex / (efforts.length - 1) * 100
+  const strength = position / SLIDER_MAX
+  const progress = strength * 100
+  const knobLeft = `calc(${progress}% + ${58 - progress * 1.16}px)`
 
   useEffect(() => {
     if (available) load()
@@ -83,7 +99,9 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
   useEffect(() => {
     if (!open) return undefined
     const onPointerDown = (event) => {
-      if (modelMenuOpen && !modelControlRef.current?.contains(event.target)) {
+      if (modelMenuOpen
+        && !modelControlRef.current?.contains(event.target)
+        && !modelMenuRef.current?.contains(event.target)) {
         setModelMenuOpen(false)
       }
       if (!rootRef.current?.contains(event.target)) setOpen(false)
@@ -115,36 +133,118 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
   }, [pendingEffort, state.current?.reasoningEffort, state.status])
 
   useEffect(() => {
+    setSliderPosition(null)
+  }, [state.current?.provider, state.current?.model])
+
+  useEffect(() => {
+    if (interacting || pendingEffort !== null || sliderPosition === null) return
+    const positionEffort = efforts[effortIndexForPosition(sliderPosition, efforts.length)]
+    if (positionEffort?.id !== resolvedEffort) setSliderPosition(null)
+  }, [efforts, interacting, pendingEffort, resolvedEffort, sliderPosition])
+
+  useEffect(() => {
     if (locked) {
       setModelMenuOpen(false)
       setOpen(false)
     }
   }, [locked])
 
+  useEffect(() => () => {
+    if (modelMenuCloseTimerRef.current !== null) {
+      window.clearTimeout(modelMenuCloseTimerRef.current)
+    }
+  }, [])
+
   useLayoutEffect(() => {
     if (!modelMenuOpen || choices.length === 0) return undefined
-    const frame = requestAnimationFrame(() => {
-      modelOptionRefs.current[initialModelFocusRef.current]?.focus()
-    })
-    return () => cancelAnimationFrame(frame)
+    const alignModelMenu = () => {
+      const menu = modelMenuRef.current
+      const control = modelControlRef.current
+      const panel = panelRef.current
+      if (menu === null || control === null || panel === null) return
+
+      const inset = 8
+      const gap = 8
+      const controlRect = control.getBoundingClientRect()
+      const panelRect = panel.getBoundingClientRect()
+      const rootRect = rootRef.current?.getBoundingClientRect()
+      const menuWidth = Math.min(
+        320,
+        window.innerWidth - inset * 2,
+        Math.max(240, controlRect.width),
+      )
+      const maxHeight = Math.min(280, window.innerHeight - inset * 2)
+      const panelShift = Number.parseFloat(
+        panel.style.getPropertyValue('--hbz-panel-shift'),
+      ) || 0
+      const finalPanelLeft = (rootRect?.right ?? panelRect.right)
+        - panel.offsetWidth + panelShift
+      const finalControlLeft = finalPanelLeft + controlRect.left - panelRect.left
+      const rightSideLeft = finalPanelLeft + panel.offsetWidth + gap
+      const left = Math.max(
+        inset,
+        Math.min(rightSideLeft, window.innerWidth - inset - menuWidth),
+      )
+
+      menu.style.setProperty('--hbz-menu-width', `${menuWidth}px`)
+      menu.style.setProperty('--hbz-menu-max-height', `${maxHeight}px`)
+      const menuHeight = Math.min(menu.scrollHeight, maxHeight)
+      const top = Math.min(
+        window.innerHeight - inset - menuHeight,
+        Math.max(inset, controlRect.top),
+      )
+      menu.style.setProperty('--hbz-menu-left', `${left - finalControlLeft}px`)
+      menu.style.setProperty('--hbz-menu-top', `${top - controlRect.top}px`)
+      if (focusModelMenuRef.current) {
+        focusModelMenuRef.current = false
+        modelOptionRefs.current[initialModelFocusRef.current]?.focus()
+      }
+    }
+    let frame
+    const scheduleAlignment = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(alignModelMenu)
+    }
+    scheduleAlignment()
+    window.addEventListener('resize', scheduleAlignment)
+    window.addEventListener('scroll', scheduleAlignment, true)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', scheduleAlignment)
+      window.removeEventListener('scroll', scheduleAlignment, true)
+    }
   }, [choices.length, modelMenuOpen])
 
   useLayoutEffect(() => {
     if (!open) return undefined
     const alignPanel = () => {
       const panel = panelRef.current
-      if (panel === null) return
-      panel.style.setProperty('--hbz-panel-shift', '0px')
-      const rect = panel.getBoundingClientRect()
+      const root = rootRef.current
+      if (panel === null || root === null) return
+      const rootRect = root.getBoundingClientRect()
+      const panelWidth = panel.offsetWidth
+      const baseRight = rootRect.right
+      const baseLeft = baseRight - panelWidth
       const composerLeft = document.querySelector('[data-composer-card]')
         ?.getBoundingClientRect().left
       const leftInset = window.innerWidth <= 540 && composerLeft !== undefined
         ? Math.max(8, composerLeft - 8)
         : 8
       const rightInset = 8
-      let shift = rect.left < leftInset ? leftInset - rect.left : 0
-      if (rect.right + shift > window.innerWidth - rightInset) {
-        shift += window.innerWidth - rightInset - rect.right - shift
+      const gap = 8
+      const controlWidth = modelControlRef.current?.getBoundingClientRect().width ?? 320
+      const menuWidth = Math.min(
+        320,
+        window.innerWidth - rightInset * 2,
+        Math.max(240, controlWidth),
+      )
+      const canFitRight = panelWidth + gap + menuWidth
+        <= window.innerWidth - leftInset - rightInset
+      const reservedRight = modelMenuOpen && canFitRight ? gap + menuWidth : 0
+      const maxRight = window.innerWidth - rightInset - reservedRight
+      let shift = baseLeft < leftInset ? leftInset - baseLeft : 0
+      if (baseRight + shift > maxRight) {
+        shift += maxRight - baseRight - shift
       }
       panel.style.setProperty('--hbz-panel-shift', `${shift}px`)
     }
@@ -160,7 +260,7 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', scheduleAlignment)
     }
-  }, [open])
+  }, [modelMenuOpen, open])
 
   if (!available) return null
 
@@ -172,9 +272,28 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
     if (!accepted) setActionError(directory.getSnapshot().error ?? '模型切换失败')
   }
 
-  const openModelMenu = (focusIndex = selectedIndex) => {
+  const clearModelMenuClose = () => {
+    if (modelMenuCloseTimerRef.current === null) return
+    window.clearTimeout(modelMenuCloseTimerRef.current)
+    modelMenuCloseTimerRef.current = null
+  }
+
+  const openModelMenu = (focusIndex = selectedIndex, focusMenu = false) => {
+    clearModelMenuClose()
     initialModelFocusRef.current = focusIndex < 0 ? 0 : focusIndex
+    focusModelMenuRef.current = focusMenu
     setModelMenuOpen(true)
+  }
+
+  const scheduleModelMenuClose = () => {
+    clearModelMenuClose()
+    modelMenuCloseTimerRef.current = window.setTimeout(() => {
+      modelMenuCloseTimerRef.current = null
+      if (modelControlRef.current?.matches(':hover')
+        || modelMenuRef.current?.matches(':hover')) return
+      focusModelMenuRef.current = false
+      setModelMenuOpen(false)
+    }, 320)
   }
 
   const moveModelFocus = (event) => {
@@ -196,13 +315,48 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
   const chooseEffort = async (index) => {
     const effort = efforts[index]
     if (effort === undefined || state.current === null) return
+    if (effort.id === (pendingEffort ?? resolvedEffort)) return
     setPendingEffort(effort.id)
     setActionError(null)
     const accepted = await select(selectionWithEffort(state.current, effort.id))
     if (!accepted) {
       setPendingEffort(null)
+      setSliderPosition(null)
       setActionError(directory.getSnapshot().error ?? '档位切换失败')
     }
+  }
+
+  const previewEffort = (event) => {
+    setInteracting(true)
+    setSliderPosition(clampPosition(event.currentTarget.value))
+  }
+
+  const commitEffort = (event) => {
+    const position = clampPosition(event.currentTarget.value)
+    const effortIndex = effortIndexForPosition(position, efforts.length)
+    const snappedPosition = snappedPositionForPosition(position, efforts.length)
+    setInteracting(false)
+    setSliderPosition(snappedPosition)
+    void chooseEffort(effortIndex)
+  }
+
+  const moveEffortWithKeyboard = (event) => {
+    let nextIndex
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      nextIndex = Math.max(0, effortIndex - 1)
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      nextIndex = Math.min(efforts.length - 1, effortIndex + 1)
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = efforts.length - 1
+    } else {
+      return
+    }
+    event.preventDefault()
+    setInteracting(false)
+    setSliderPosition(positionForEffortIndex(nextIndex, efforts.length))
+    void chooseEffort(nextIndex)
   }
 
   const triggerText = effortLabel === undefined ? modelLabel : `${modelLabel} ${effortLabel}`
@@ -238,7 +392,7 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
         <div
           ref={panelRef}
           id={panelId}
-          className={`hbz-panel${modelMenuOpen ? ' hbz-panel-model-menu-open' : ''}`}
+          className="hbz-panel"
           role="dialog"
           aria-label="滑动变祖器"
         >
@@ -247,7 +401,12 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
               <small>MODEL</small>
               <span>模型</span>
             </span>
-            <div className="hbz-model-control" ref={modelControlRef}>
+            <div
+              className={`hbz-model-control${modelMenuOpen ? ' hbz-model-control-open' : ''}`}
+              ref={modelControlRef}
+              onMouseEnter={() => openModelMenu()}
+              onMouseLeave={scheduleModelMenuClose}
+            >
               <button
                 ref={modelButtonRef}
                 type="button"
@@ -257,14 +416,10 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
                 aria-controls={modelMenuOpen ? modelMenuId : undefined}
                 title={currentChoice === undefined ? '选择模型' : `${currentChoice.group.name} · ${modelLabel}`}
                 disabled={busy || choices.length === 0}
-                onClick={() => {
-                  if (modelMenuOpen) setModelMenuOpen(false)
-                  else openModelMenu()
-                }}
                 onKeyDown={event => {
                   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
                   event.preventDefault()
-                  openModelMenu(event.key === 'ArrowUp' ? choices.length - 1 : selectedIndex)
+                  openModelMenu(event.key === 'ArrowUp' ? choices.length - 1 : selectedIndex, true)
                 }}
               >
                 <span className="hbz-model-button-copy">
@@ -276,10 +431,13 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
 
               {modelMenuOpen && (
                 <div
+                  ref={modelMenuRef}
                   id={modelMenuId}
                   className="hbz-model-menu"
                   role="menu"
                   aria-label="模型列表"
+                  onMouseEnter={clearModelMenuClose}
+                  onMouseLeave={scheduleModelMenuClose}
                   onKeyDown={moveModelFocus}
                 >
                   {state.groups.map(group => (
@@ -300,6 +458,7 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
                             tabIndex={-1}
                             key={`${group.id}/${model.id}`}
                             onClick={() => {
+                              clearModelMenuClose()
                               setModelMenuOpen(false)
                               modelButtonRef.current?.focus()
                               void chooseModel(index)
@@ -333,7 +492,14 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
                   <strong>{effortLabel}</strong>
                 </span>
               </div>
-              <div className="hbz-machine">
+              <div
+                className={`hbz-machine${interacting ? ' hbz-machine-interacting' : ''}`}
+                style={{
+                  '--hbz-strength': String(strength),
+                  '--hbz-strength-pct': `${progress}%`,
+                  '--hbz-avatar-x': knobLeft,
+                }}
+              >
                 <div className="hbz-rail" aria-hidden="true">
                   <span className="hbz-rail-cap hbz-rail-cap-left" />
                   <span className="hbz-rail-cap hbz-rail-cap-right" />
@@ -341,7 +507,7 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
                 <div
                   className="hbz-knob"
                   aria-hidden="true"
-                  style={{ '--hbz-knob-left': `calc(${progress}% + ${58 - progress * 1.16}px)` }}
+                  style={{ '--hbz-knob-left': knobLeft }}
                 >
                   <span className="hbz-knob-ring">
                     <img src={effortAvatar} alt="" />
@@ -350,15 +516,19 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
                 <input
                   className="hbz-range"
                   type="range"
-                  min="0"
-                  max={String(Math.max(0, efforts.length - 1))}
-                  step="1"
-                  value={String(effortIndex)}
+                  min={String(SLIDER_MIN)}
+                  max={String(SLIDER_MAX)}
+                  step={String(SLIDER_STEP)}
+                  value={position.toFixed(2)}
                   disabled={efforts.length <= 1}
                   aria-label="推理档位"
-                  aria-valuetext={effortLabel}
+                  aria-valuetext={`${effortLabel}，强度 ${position.toFixed(2)}`}
                   style={{ '--hbz-progress': `${progress}%` }}
-                  onChange={event => { void chooseEffort(Number(event.target.value)) }}
+                  onPointerDown={() => setInteracting(true)}
+                  onKeyDown={moveEffortWithKeyboard}
+                  onChange={previewEffort}
+                  onPointerUp={commitEffort}
+                  onPointerCancel={commitEffort}
                 />
                 <div className="hbz-stations" aria-hidden="true">
                   {efforts.map((effort, index) => (
@@ -367,14 +537,10 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
                       key={effort.id}
                       style={{ left: `${efforts.length <= 1 ? 50 : index / (efforts.length - 1) * 100}%` }}
                     >
-                      {effortDisplayName(effort)}
+                      {effortDisplayName(effort, index, efforts.length)}
                     </span>
                   ))}
                 </div>
-              </div>
-              <div className="hbz-console" aria-hidden="true">
-                <span>EFFORT PROFILE</span>
-                <strong>{effortLabel}</strong>
               </div>
             </section>
           )}
