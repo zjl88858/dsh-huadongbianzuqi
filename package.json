@@ -1,0 +1,53 @@
+{
+  "name": "dsh-huadong-bianzuqi",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness 前端插件：滑动变祖器",
+  "homepage": "https://github.com/zjl88858/dsh-huadongbianzuqi#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zjl88858/dsh-huadongbianzuqi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zjl88858/dsh-huadongbianzuqi/issues"
+  },
+  "author": "zjl88858",
+  "contributors": [
+    "GPT-5.6 Sol (implementation collaborator)",
+    "Muse Spark 1.2 (code reviewer)"
+  ],
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "bun run build.mjs",
+    "test": "bun test ./tests",
+    "check": "bun run test && bun run build",
+    "prepare": "bun run build"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-model-selection"
+      ]
+    }
+  },
+  "engines": {
+    "bun": ">=1.2.0"
+  },
+  "license": "MIT-0"
+}
