@@ -1,20 +1,18 @@
 import { mkdir, rm } from 'node:fs/promises'
+import { FRAME_COUNT } from './src/progression.js'
 
 const pluginId = 'dsh-huadong-bianzuqi'
 const outDir = new URL('./lib/', import.meta.url)
 
 process.env.NODE_ENV = 'production'
 
-async function pngDataUrl(path) {
+async function webpDataUrl(path) {
   const bytes = await Bun.file(path).arrayBuffer()
-  return `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`
+  return `data:image/webp;base64,${Buffer.from(bytes).toString('base64')}`
 }
 
-const avatars = await Promise.all([
-  pngDataUrl('./knob-avatar1.png'),
-  pngDataUrl('./knob-avatar2.png'),
-  pngDataUrl('./knob-avatar3.png'),
-])
+const frames = await Promise.all(Array.from({ length: FRAME_COUNT }, (_, index) =>
+  webpDataUrl(`./frames/frame-${String(index).padStart(3, '0')}.webp`)))
 
 await rm(outDir, { recursive: true, force: true })
 await mkdir(outDir, { recursive: true })
@@ -42,9 +40,7 @@ if (!host.success) {
       fragment: 'React.Fragment',
     },
     define: {
-      __HBZ_AVATAR_1__: JSON.stringify(avatars[0]),
-      __HBZ_AVATAR_2__: JSON.stringify(avatars[1]),
-      __HBZ_AVATAR_3__: JSON.stringify(avatars[2]),
+      __HBZ_FRAMES__: JSON.stringify(frames),
     },
     minify: true,
     write: false,
@@ -61,9 +57,9 @@ if (!host.success) {
     if (unsupported.length > 0) {
       throw new Error(`Unsupported Harness client modules: ${[...new Set(unsupported)].join(', ')}`)
     }
-    const embeddedAvatarCount = code.match(/data:image\/png;base64,/g)?.length ?? 0
-    if (embeddedAvatarCount !== 3) {
-      throw new Error(`Expected 3 embedded knob avatars, found ${embeddedAvatarCount}`)
+    const embeddedFrameCount = code.match(/data:image\/webp;base64,/g)?.length ?? 0
+    if (embeddedFrameCount !== FRAME_COUNT) {
+      throw new Error(`Expected ${FRAME_COUNT} embedded portrait frames, found ${embeddedFrameCount}`)
     }
     const wrapped = [
       `window.__ModuleLoader__.load({ id: ${JSON.stringify(pluginId)}, factory: (require) => {`,

@@ -6,17 +6,26 @@ import {
 } from '../src/effort.js'
 
 describe('前端档位显示映射', () => {
-  test.each([
-    ['none', '牢梁'],
-    ['off', '牢梁'],
-    ['high', '梁子'],
-    ['max', '梁圣'],
-  ])('%s 只改变显示名', (id, label) => {
-    expect(effortDisplayName({ id, name: id })).toBe(label)
+  test('五种思考模式完整对应五个状态', () => {
+    const efforts = ['none', 'low', 'medium', 'high', 'max']
+    expect(efforts.map((id, index) =>
+      effortDisplayName({ id, name: id }, index, efforts.length))).toEqual([
+      '小难梁',
+      '牢梁',
+      '梁子',
+      '梁圣',
+      '梁祖',
+    ])
   })
 
-  test('未知档位保留适配器名称', () => {
-    expect(effortDisplayName({ id: 'medium', name: 'Medium' })).toBe('Medium')
+  test('思考模式少于五档时按能力顺序均匀映射', () => {
+    const efforts = ['off', 'high', 'max']
+    expect(efforts.map((id, index) =>
+      effortDisplayName({ id, name: id }, index, efforts.length))).toEqual([
+      '小难梁',
+      '梁子',
+      '梁祖',
+    ])
   })
 })
 

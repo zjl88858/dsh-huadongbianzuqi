@@ -1,13 +1,18 @@
-const DISPLAY_NAMES = Object.freeze({
-  none: '牢梁',
-  off: '牢梁',
-  high: '梁子',
-  max: '梁圣',
-})
+const DISPLAY_NAMES = Object.freeze([
+  '小难梁',
+  '牢梁',
+  '梁子',
+  '梁圣',
+  '梁祖',
+])
 
-/** Return the UI-only name for an adapter-owned effort. */
-export function effortDisplayName(effort) {
-  return DISPLAY_NAMES[effort.id] ?? effort.name
+/** Return the UI-only name for an effort based on its model-owned ordering. */
+export function effortDisplayName(effort, index, effortCount) {
+  if (effortCount <= 0 || index < 0 || index >= effortCount) return effort.name
+  const displayIndex = effortCount === 1
+    ? 0
+    : Math.round(index / (effortCount - 1) * (DISPLAY_NAMES.length - 1))
+  return DISPLAY_NAMES[displayIndex]
 }
 
 /** Build a selection while preserving the adapter-owned effort id verbatim. */
