@@ -2,6 +2,7 @@ import * as React from 'react'
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,11 +43,18 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
     () => directory.getSnapshot(),
   )
   const [open, setOpen] = useState(false)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [pendingEffort, setPendingEffort] = useState(null)
   const [actionError, setActionError] = useState(null)
   const rootRef = useRef(null)
+  const panelRef = useRef(null)
   const triggerRef = useRef(null)
+  const modelButtonRef = useRef(null)
+  const modelControlRef = useRef(null)
+  const modelOptionRefs = useRef([])
+  const initialModelFocusRef = useRef(0)
   const panelId = useId()
+  const modelMenuId = useId()
 
   const choices = useMemo(() => state.groups.flatMap(group =>
     group.models.map(model => ({ group, model }))), [state.groups])
@@ -75,10 +83,19 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
   useEffect(() => {
     if (!open) return undefined
     const onPointerDown = (event) => {
+      if (modelMenuOpen && !modelControlRef.current?.contains(event.target)) {
+        setModelMenuOpen(false)
+      }
       if (!rootRef.current?.contains(event.target)) setOpen(false)
     }
     const onKeyDown = (event) => {
       if (event.key !== 'Escape') return
+      event.preventDefault()
+      if (modelMenuOpen) {
+        setModelMenuOpen(false)
+        queueMicrotask(() => modelButtonRef.current?.focus())
+        return
+      }
       setOpen(false)
       queueMicrotask(() => triggerRef.current?.focus())
     }
@@ -88,7 +105,7 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
       document.removeEventListener('mousedown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [open])
+  }, [modelMenuOpen, open])
 
   useEffect(() => {
     if (pendingEffort === null) return
@@ -98,8 +115,52 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
   }, [pendingEffort, state.current?.reasoningEffort, state.status])
 
   useEffect(() => {
-    if (locked) setOpen(false)
+    if (locked) {
+      setModelMenuOpen(false)
+      setOpen(false)
+    }
   }, [locked])
+
+  useLayoutEffect(() => {
+    if (!modelMenuOpen || choices.length === 0) return undefined
+    const frame = requestAnimationFrame(() => {
+      modelOptionRefs.current[initialModelFocusRef.current]?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [choices.length, modelMenuOpen])
+
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const alignPanel = () => {
+      const panel = panelRef.current
+      if (panel === null) return
+      panel.style.setProperty('--hbz-panel-shift', '0px')
+      const rect = panel.getBoundingClientRect()
+      const composerLeft = document.querySelector('[data-composer-card]')
+        ?.getBoundingClientRect().left
+      const leftInset = window.innerWidth <= 540 && composerLeft !== undefined
+        ? Math.max(8, composerLeft - 8)
+        : 8
+      const rightInset = 8
+      let shift = rect.left < leftInset ? leftInset - rect.left : 0
+      if (rect.right + shift > window.innerWidth - rightInset) {
+        shift += window.innerWidth - rightInset - rect.right - shift
+      }
+      panel.style.setProperty('--hbz-panel-shift', `${shift}px`)
+    }
+    let frame
+    const scheduleAlignment = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(alignPanel)
+    }
+    alignPanel()
+    scheduleAlignment()
+    window.addEventListener('resize', scheduleAlignment)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', scheduleAlignment)
+    }
+  }, [open])
 
   if (!available) return null
 
@@ -109,6 +170,27 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
     setActionError(null)
     const accepted = await select(selectionForModel(choice.group, choice.model))
     if (!accepted) setActionError(directory.getSnapshot().error ?? '模型切换失败')
+  }
+
+  const openModelMenu = (focusIndex = selectedIndex) => {
+    initialModelFocusRef.current = focusIndex < 0 ? 0 : focusIndex
+    setModelMenuOpen(true)
+  }
+
+  const moveModelFocus = (event) => {
+    const lastIndex = choices.length - 1
+    const currentIndex = modelOptionRefs.current.findIndex(option => option === document.activeElement)
+    let nextIndex
+    if (event.key === 'ArrowDown') nextIndex = currentIndex >= lastIndex ? 0 : currentIndex + 1
+    else if (event.key === 'ArrowUp') nextIndex = currentIndex <= 0 ? lastIndex : currentIndex - 1
+    else if (event.key === 'Home') nextIndex = 0
+    else if (event.key === 'End') nextIndex = lastIndex
+    else if (event.key === 'Tab') {
+      setModelMenuOpen(false)
+      return
+    } else return
+    event.preventDefault()
+    modelOptionRefs.current[nextIndex]?.focus()
   }
 
   const chooseEffort = async (index) => {
@@ -138,6 +220,7 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
         disabled={locked}
         title={triggerText}
         onClick={() => {
+          if (open) setModelMenuOpen(false)
           setOpen(value => !value)
           setActionError(null)
           if (!open) load()
@@ -152,23 +235,87 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
       </button>
 
       {open && (
-        <div id={panelId} className="hbz-panel" role="dialog" aria-label="滑动变祖器">
-          <label className="hbz-model-row">
-            <span>模型</span>
-            <select
-              className="hbz-model-select"
-              value={selectedIndex < 0 ? '' : String(selectedIndex)}
-              disabled={busy || choices.length === 0}
-              onChange={event => { void chooseModel(Number(event.target.value)) }}
-            >
-              {selectedIndex < 0 && <option value="">选择模型</option>}
-              {choices.map(({ group, model }, index) => (
-                <option value={String(index)} key={`${group.id}/${model.id}`}>
-                  {group.name} · {model.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div
+          ref={panelRef}
+          id={panelId}
+          className={`hbz-panel${modelMenuOpen ? ' hbz-panel-model-menu-open' : ''}`}
+          role="dialog"
+          aria-label="滑动变祖器"
+        >
+          <div className="hbz-model-row">
+            <span className="hbz-field-label">
+              <small>MODEL</small>
+              <span>模型</span>
+            </span>
+            <div className="hbz-model-control" ref={modelControlRef}>
+              <button
+                ref={modelButtonRef}
+                type="button"
+                className="hbz-model-button"
+                aria-haspopup="menu"
+                aria-expanded={modelMenuOpen}
+                aria-controls={modelMenuOpen ? modelMenuId : undefined}
+                title={currentChoice === undefined ? '选择模型' : `${currentChoice.group.name} · ${modelLabel}`}
+                disabled={busy || choices.length === 0}
+                onClick={() => {
+                  if (modelMenuOpen) setModelMenuOpen(false)
+                  else openModelMenu()
+                }}
+                onKeyDown={event => {
+                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+                  event.preventDefault()
+                  openModelMenu(event.key === 'ArrowUp' ? choices.length - 1 : selectedIndex)
+                }}
+              >
+                <span className="hbz-model-button-copy">
+                  <small>{currentChoice?.group.name ?? 'PROVIDER'}</small>
+                  <span>{modelLabel}</span>
+                </span>
+                <Chevron open={modelMenuOpen} />
+              </button>
+
+              {modelMenuOpen && (
+                <div
+                  id={modelMenuId}
+                  className="hbz-model-menu"
+                  role="menu"
+                  aria-label="模型列表"
+                  onKeyDown={moveModelFocus}
+                >
+                  {state.groups.map(group => (
+                    <div className="hbz-model-group" role="group" aria-label={group.name} key={group.id}>
+                      <div className="hbz-model-group-title" aria-hidden="true">{group.name}</div>
+                      {group.models.map(model => {
+                        const index = choices.findIndex(choice =>
+                          choice.group.id === group.id && choice.model.id === model.id)
+                        const selected = index === selectedIndex
+                        return (
+                          <button
+                            ref={element => { modelOptionRefs.current[index] = element }}
+                            type="button"
+                            className={`hbz-model-option${selected ? ' hbz-model-option-selected' : ''}`}
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            disabled={busy}
+                            tabIndex={-1}
+                            key={`${group.id}/${model.id}`}
+                            onClick={() => {
+                              setModelMenuOpen(false)
+                              modelButtonRef.current?.focus()
+                              void chooseModel(index)
+                            }}
+                          >
+                            <span>{model.name}</span>
+                            {selected && <small>当前</small>}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
 
           {state.status === 'loading' && choices.length === 0 && (
             <div className="hbz-status">正在加载模型目录...</div>
@@ -178,13 +325,15 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
             <section className="hbz-slider-section" aria-label="推理档位">
               <div className="hbz-heading">
                 <span>
-                  <strong className="hbz-title">滑动变祖器</strong>
                   <small className="hbz-kicker">REASONING DRIVE</small>
+                  <strong className="hbz-title">推理档位</strong>
                 </span>
-                <span className="hbz-current"><i />{effortLabel}</span>
+                <span className="hbz-current">
+                  <small>CURRENT</small>
+                  <strong>{effortLabel}</strong>
+                </span>
               </div>
               <div className="hbz-machine">
-                <div className="hbz-ruler" aria-hidden="true" />
                 <div className="hbz-rail" aria-hidden="true">
                   <span className="hbz-rail-cap hbz-rail-cap-left" />
                   <span className="hbz-rail-cap hbz-rail-cap-right" />
@@ -224,8 +373,7 @@ function SliderModelSelect({ locked, available, directory, load, select }) {
                 </div>
               </div>
               <div className="hbz-console" aria-hidden="true">
-                <span className="hbz-console-light" />
-                <span>SLIDE TO EVOLVE</span>
+                <span>EFFORT PROFILE</span>
                 <strong>{effortLabel}</strong>
               </div>
             </section>
